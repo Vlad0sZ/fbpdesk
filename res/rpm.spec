@@ -1,11 +1,11 @@
 Name:       rustdesk
-Version:    1.4.6
+Version:    1.5.5
 Release:    0
 Summary:    RPM package
 License:    GPL-3.0
 URL:        https://fbpdesk.ru
 Vendor:     rustdesk <info@1c-fbp.ru>
-Requires:   gtk3 libxcb libXfixes alsa-lib libva2 pam gstreamer1-plugins-base
+Requires:   gtk3 libxcb libXfixes alsa-lib libva2 gstreamer1-plugins-base
 Recommends: libayatana-appindicator-gtk3 libxdo
 
 # https://docs.fedoraproject.org/en-US/packaging-guidelines/Scriptlets/

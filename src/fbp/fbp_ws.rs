@@ -40,6 +40,7 @@ use uuid::Uuid;
 const KEY_DEVICE_TOKEN: &str = "device_activation_token";
 const KEY_DEVICE_ID: &str = "device_activation_device_id";
 const KEY_WEBSOCKET_URL: &str = "custom_websocket_url";
+const ACTIVATION_OPTIONS: [&str; 3] = [KEY_DEVICE_TOKEN, KEY_DEVICE_ID, KEY_WEBSOCKET_URL];
 const DEFAULT_WEBSOCKET_URL: &str = "wss://api.fbpdesk.ru/ws";
 
 const EVENT_NAME: &str = "fbp_ws_status";
@@ -544,26 +545,27 @@ fn activation_local_option(key: &str) -> String {
 }
 
 /// Push activation keys from the UI process to an out-of-process `--server`.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn sync_activation_to_host_server() {
-    if crate::is_server() || crate::is_server_running() {
+    for key in ACTIVATION_OPTIONS {
+        sync_activation_option(key, &crate::get_local_option(key));
+    }
+}
+
+pub(crate) fn is_activation_option(key: &str) -> bool {
+    ACTIVATION_OPTIONS.contains(&key)
+}
+
+pub(crate) fn sync_activation_option(key: &str, value: &str) {
+    if ws_runs_here() || value.is_empty() || !is_activation_option(key) {
         return;
     }
-    for key in [
-        KEY_DEVICE_TOKEN,
-        KEY_DEVICE_ID,
-        KEY_WEBSOCKET_URL,
-    ] {
-        let value = crate::get_local_option(key);
-        if value.is_empty() {
-            continue;
+    let key = key.to_owned();
+    let value = value.to_owned();
+    std::thread::spawn(move || {
+        if let Err(err) = crate::ipc::set_fbp_activation_option(key, value) {
+            log::debug!("fbp ws: could not sync activation option to host: {err}");
         }
-        let key = key.to_string();
-        log::info!("fbp ws: syncing {key} to host --server");
-        std::thread::spawn(move || {
-            let _ = crate::ipc::set_wayland_screencast_restore_token(key, value);
-        });
-    }
+    });
 }
 
 fn load_credentials() -> Option<Credentials> {
