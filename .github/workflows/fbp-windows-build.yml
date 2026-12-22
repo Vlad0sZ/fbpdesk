@@ -11,6 +11,7 @@ env:
   RUST_VERSION: "1.75"
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
+  FLUTTER_WINDOWS_SHA256: "b8a7485acd3c6fb23a76b7ac09f89e8d93d62fbff7147c6f5f8c5686d949eeac"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   ANDROID_SIGNING_KEY: "${{ secrets.ANDROID_SIGNING_KEY }}"
@@ -65,11 +66,23 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
-      - name: Install flutter
-        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Install Flutter SDK
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'flutter-windows.zip'
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$env:FLUTTER_VERSION-stable.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:FLUTTER_WINDOWS_SHA256) {
+            throw 'Flutter SDK archive: SHA-256 mismatch'
+          }
+          tar.exe -xf $archive -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to extract Flutter SDK' }
+          $flutterRoot = Join-Path $env:RUNNER_TEMP 'flutter'
+          $flutterBin = Join-Path $flutterRoot 'bin'
+          if (!(Test-Path -LiteralPath (Join-Path $flutterBin 'flutter.bat'))) {
+            throw 'Flutter SDK extraction did not produce flutter.bat'
+          }
+          "FLUTTER_ROOT=$flutterRoot" >> $env:GITHUB_ENV
+          $flutterBin >> $env:GITHUB_PATH
 
       - name: Replace engine with rustdesk custom flutter engine
         run: |
@@ -78,16 +91,13 @@ jobs:
           Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
           if ((Get-FileHash windows-x64-release.zip -Algorithm SHA256).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'windows-x64-release.zip: SHA-256 mismatch' }
           Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
-          mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+          $engineDir = Join-Path $env:FLUTTER_ROOT 'bin\cache\artifacts\engine\windows-x64-release'
+          Copy-Item -Path 'windows-x64-release\*' -Destination $engineDir -Recurse -Force
 
       - name: Patch flutter
-        shell: bash
         run: |
-          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
-          cd $(dirname $(dirname $(which flutter)))
-          if [[ "3.24.5" == ${{env.FLUTTER_VERSION}} ]]; then
-            git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
-          fi
+          $patch = Join-Path $PWD '.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff'
+          git -C $env:FLUTTER_ROOT apply $patch
 
       - name: Get Flutter packages (lockfile enforced)
         working-directory: flutter
