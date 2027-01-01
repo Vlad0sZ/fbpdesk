@@ -12,7 +12,7 @@ fn available_release(bytes: &[u8], current_version: &str) -> ResultType<Option<R
     let mut release: Release = serde_json::from_slice(bytes)?;
     let url = url::Url::parse(&release.url)?;
     if url.scheme() != "https"
-        || url.host_str() != Some("storage.1c-fbp.ru")
+        || url.host_str() != Some("s3.1c-fbp.ru")
         || url_has_explicit_port(&release.url)
         || !url.username().is_empty()
         || url.password().is_some()
