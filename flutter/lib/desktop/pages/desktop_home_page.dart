@@ -471,14 +471,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         await start_service(true);
       });
     }
-    if (!bind.isCustomClient() &&
-        updateUrl.isNotEmpty &&
+    final fbpUpdate = isFbpUpdateClient;
+    if (updateUrl.isNotEmpty &&
         !isCardClosed &&
-        bind.mainUriPrefixSync().contains('rustdesk')) {
-      final isToUpdate = (isWindows || isMacOS) && bind.mainIsInstalled();
+        (fbpUpdate ||
+            (!bind.isCustomClient() &&
+                bind.mainUriPrefixSync().contains('rustdesk')))) {
+      final isToUpdate =
+          !fbpUpdate && (isWindows || isMacOS) && bind.mainIsInstalled();
       String btnText = isToUpdate ? 'Update' : 'Download';
       GestureTapCallback onPressed = () async {
-        final Uri url = Uri.parse('https://fbpdesk.ru/download');
+        final Uri url =
+            Uri.parse(fbpUpdate ? updateUrl : 'https://fbpdesk.ru/download');
         await launchUrl(url);
       };
       if (isToUpdate) {
@@ -875,7 +879,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         }
         if (windowId != null && windowType != null) {
           await rustDeskWinManager.moveTabToNewWindow(
-              windowId, args[1], args[2], windowType);
+              windowId, args[1], args[2], windowType,
+              displayName:
+                  args.length > 4 ? Uri.decodeComponent(args[4]) : null);
         }
       } else if (call.method == kWindowEventOpenMonitorSession) {
         final args = jsonDecode(call.arguments);

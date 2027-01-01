@@ -67,7 +67,8 @@ class RustDeskMultiWindowManager {
   final List<int> _terminalWindows = List.empty(growable: true);
 
   moveTabToNewWindow(int windowId, String peerId, String sessionId,
-      WindowType windowType) async {
+      WindowType windowType,
+      {String? displayName}) async {
     var params = {
       'type': windowType.index,
       'id': peerId,
@@ -75,6 +76,9 @@ class RustDeskMultiWindowManager {
       'session_id': sessionId,
     };
     if (windowType == WindowType.RemoteDesktop) {
+      if (displayName != null) {
+        params['displayName'] = displayName;
+      }
       await _newSession(
         false,
         WindowType.RemoteDesktop,
@@ -231,6 +235,7 @@ class RustDeskMultiWindowManager {
     bool? isRDP,
     bool? isSharedPassword,
     String? connToken,
+    String? displayName,
   }) async {
     var params = {
       "type": type.index,
@@ -253,6 +258,9 @@ class RustDeskMultiWindowManager {
     if (loginMethod.isNotEmpty) {
       params['loginMethod'] = loginMethod;
     }
+    if (displayName != null) {
+      params['displayName'] = displayName;
+    }
     final msg = jsonEncode(params);
 
     // separate window for file transfer is not supported
@@ -260,9 +268,12 @@ class RustDeskMultiWindowManager {
         mainGetLocalBoolOptionSync(kOptionOpenNewConnInTabs);
 
     if (windows.length > 1 || !openInTabs) {
+      final Object activationArgs = type == WindowType.RemoteDesktop
+          ? {'id': remoteId, 'displayName': displayName}
+          : remoteId;
       for (final windowId in windows) {
         if (await DesktopMultiWindow.invokeMethod(
-            windowId, kWindowEventActiveSession, remoteId)) {
+            windowId, kWindowEventActiveSession, activationArgs)) {
           return MultiWindowCallResult(windowId, null);
         }
       }
@@ -278,6 +289,7 @@ class RustDeskMultiWindowManager {
     bool? isSharedPassword,
     String? switchUuid,
     bool? forceRelay,
+    String? displayName,
   }) async {
     return await newSession(
       WindowType.RemoteDesktop,
@@ -289,6 +301,7 @@ class RustDeskMultiWindowManager {
       forceRelay: forceRelay,
       switchUuid: switchUuid,
       isSharedPassword: isSharedPassword,
+      displayName: displayName,
     );
   }
 

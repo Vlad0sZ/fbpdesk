@@ -49,6 +49,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   String? peerId;
   bool _isScreenRectSet = false;
   int? _display;
+  final _displayNames = <String, String>{}.obs;
 
   var connectionMap = RxList<Widget>.empty(growable: true);
 
@@ -64,6 +65,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     _display = display as int?;
     tryMoveToScreenAndSetFullscreen(screenRect);
     if (peerId != null) {
+      _setDisplayName(peerId!, params['displayName']);
       ConnectionTypeState.init(peerId!);
       tabController.onSelected = (id) {
         final remotePage = tabController.widget(id);
@@ -145,7 +147,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
         ),
         selectedBorderColor: MyTheme.accent,
         pageViewBuilder: (pageView) => pageView,
-        labelGetter: DesktopTab.tablabelGetter,
+        labelGetter: _tabLabel,
         tabBuilder: (key, icon, label, themeConf) => Obx(() {
           final connectionType = ConnectionTypeState.find(key);
           if (!connectionType.isValid()) {
@@ -276,10 +278,13 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           style: style,
         ),
         proc: () async {
+          final displayName = _displayNames[key];
+          final encodedName =
+              displayName == null ? '' : ',${Uri.encodeComponent(displayName)}';
           await DesktopMultiWindow.invokeMethod(
               kMainWindowId,
               kWindowEventMoveTabToNewWindow,
-              '${windowId()},$key,$sessionId,RemoteDesktop');
+              '${windowId()},$key,$sessionId,RemoteDesktop$encodedName');
           cancelFunc();
         },
         padding: padding,
@@ -360,6 +365,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   }
 
   void onRemoveId(String id) async {
+    _displayNames.remove(id);
     if (tabController.state.value.tabs.isEmpty) {
       // Keep calling until the window status is hidden.
       //
@@ -421,6 +427,21 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   _update_remote_count() =>
       RemoteCountState.find().value = tabController.length;
 
+  RxString _tabLabel(String id) {
+    final displayName = _displayNames[id];
+    return displayName == null
+        ? DesktopTab.tablabelGetter(id)
+        : RxString(displayName);
+  }
+
+  void _setDisplayName(String id, String? displayName) {
+    if (displayName == null) {
+      if (_displayNames.containsKey(id)) _displayNames.remove(id);
+    } else {
+      _displayNames[id] = displayName;
+    }
+  }
+
   Future<dynamic> _remoteMethodHandler(call, fromWindowId) async {
     debugPrint(
         "[Remote Page] call ${call.method} with args ${call.arguments} from window $fromWindowId");
@@ -436,6 +457,9 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       final display = args['display'];
       final displays = args['displays'];
       final screenRect = parseParamScreenRect(args);
+      if (tabWindowId == null || args.containsKey('displayName')) {
+        _setDisplayName(id, args['displayName']);
+      }
       final prePeerCount = tabController.length;
       Future.delayed(Duration.zero, () async {
         if (stateGlobal.fullscreen.isTrue) {
@@ -483,11 +507,17 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       // ???
     } else if (call.method == "onDestroy") {
       tabController.clear();
+      _displayNames.clear();
     } else if (call.method == kWindowActionRebuild) {
       reloadCurrentWindow();
     } else if (call.method == kWindowEventActiveSession) {
-      final jumpOk = tabController.jumpToByKey(call.arguments);
+      final args = call.arguments;
+      final String id = args is Map ? args['id'] : args;
+      final jumpOk = tabController.jumpToByKey(id);
       if (jumpOk) {
+        if (args is Map) {
+          _setDisplayName(id, args['displayName']);
+        }
         windowOnTop(windowId());
       }
       return jumpOk;

@@ -12,6 +12,9 @@ on:
       publish-update-metadata:
         type: boolean
         default: false
+      fbp-linux-arm64:
+        type: boolean
+        default: false
 
 # NOTE: F-Droid builder script 'flutter/build_fdroid.sh' reads environment
 # variables from this workflow!
@@ -118,6 +121,7 @@ jobs:
         run: python res/update/generate_update_metadata.py check-key
 
   generate-sbom:
+    if: ${{ !inputs.fbp-linux-arm64 }}
     needs: [validate-update-metadata-keys]
     runs-on: ubuntu-latest
 
@@ -161,6 +165,7 @@ jobs:
       use-cache: ${{ !inputs.upload-artifact }}
 
   build-RustDeskTempTopMostWindow:
+    if: ${{ !inputs.fbp-linux-arm64 }}
     needs: [validate-update-metadata-keys]
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     strategy:
@@ -183,6 +188,7 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
+    if: ${{ !inputs.fbp-linux-arm64 }}
     name: ${{ matrix.job.target }}
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
@@ -632,6 +638,7 @@ jobs:
 
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
   build-for-windows-sciter:
+    if: ${{ !inputs.fbp-linux-arm64 }}
     name: ${{ matrix.job.target }} (${{ matrix.job.os }})
     needs: [validate-update-metadata-keys]
     runs-on: ${{ matrix.job.os }}
@@ -858,7 +865,7 @@ jobs:
             ./SignOutput/rustdesk-*.exe
 
   build-rustdesk-ios:
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ inputs.upload-artifact && !inputs.fbp-linux-arm64 }}
     name: build rustdesk ios ipa
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -981,6 +988,7 @@ jobs:
 
 
   build-for-macOS:
+    if: ${{ !inputs.fbp-linux-arm64 }}
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -1430,7 +1438,7 @@ jobs:
       - build-for-windows-flutter
       - build-for-windows-sciter
     runs-on: ubuntu-latest
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ inputs.upload-artifact && !inputs.fbp-linux-arm64 }}
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -1511,6 +1519,7 @@ jobs:
           files: rustdesk-${{ env.VERSION }}-unsigned.tar.gz
 
   build-rustdesk-android:
+    if: ${{ !inputs.fbp-linux-arm64 }}
     needs: [generate-bridge]
     name: build rustdesk android apk ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
@@ -1836,7 +1845,7 @@ jobs:
   build-rustdesk-android-universal:
     needs: [build-rustdesk-android]
     name: build rustdesk android universal apk
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ inputs.upload-artifact && !inputs.fbp-linux-arm64 }}
     runs-on: ubuntu-24.04
     env:
       reltype: release
@@ -2032,23 +2041,11 @@ jobs:
       fail-fast: false
       matrix:
         # use a high level qemu-user-static
-        job:
-          - {
-              arch: x86_64,
-              target: x86_64-unknown-linux-gnu,
-              distro: ubuntu18.04,
-              on: ubuntu-22.04,
-              deb_arch: amd64,
-              vcpkg-triplet: x64-linux,
-            }
-          - {
-              arch: aarch64,
-              target: aarch64-unknown-linux-gnu,
-              distro: ubuntu18.04,
-              on: ubuntu-22.04-arm,
-              deb_arch: arm64,
-              vcpkg-triplet: arm64-linux,
-            }
+        job: >-
+          ${{ fromJSON(format('[{0}{1}]',
+              !inputs.fbp-linux-arm64 && '{"arch":"x86_64","target":"x86_64-unknown-linux-gnu","distro":"ubuntu18.04","on":"ubuntu-22.04","deb_arch":"amd64","vcpkg-triplet":"x64-linux"},' || '',
+              '{"arch":"aarch64","target":"aarch64-unknown-linux-gnu","distro":"ubuntu18.04","on":"ubuntu-22.04-arm","deb_arch":"arm64","vcpkg-triplet":"arm64-linux"}'
+          )) }}
     steps:
       - name: Export GitHub Actions cache environment variables
         if: ${{ !inputs.upload-artifact }}
@@ -2102,6 +2099,11 @@ jobs:
         run: |
           # only build cdylib
           sed -i  "s/\[\"cdylib\", \"staticlib\", \"rlib\"\]/\[\"cdylib\"\]/g" Cargo.toml
+      - name: Set FBPDesk launcher and URL scheme
+        if: inputs.fbp-linux-arm64
+        run: |
+          sed -i 's/^Name=RustDesk$/Name=FBPDesk/' res/rustdesk.desktop res/rustdesk-link.desktop
+          sed -i 's|x-scheme-handler/rustdesk;|x-scheme-handler/fbpdesk;|' res/rustdesk-link.desktop
 
       - name: Restore bridge files
         if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
@@ -2359,6 +2361,9 @@ jobs:
             for name in rustdesk*??.deb; do
               mv "$name" "${name%%.deb}-${{ matrix.job.arch }}.deb"
             done
+            if [[ "${{ inputs.fbp-linux-arm64 }}" == "true" ]]; then
+              exit 0
+            fi
 
             # The rpm must carry libdrmtap, and must not inherit its glibc requirement: the spec
             # excludes /usr/lib/rustdesk from auto-requires, so hosts whose glibc is older than the
@@ -2435,10 +2440,15 @@ jobs:
             echo "::error::$deb was not built with the drm feature"
             exit 1
           fi
+          if [[ "${{ inputs.fbp-linux-arm64 }}" == "true" ]]; then
+            for binary in rustdesk lib/librustdesk.so; do
+              readelf -h "/tmp/deb/usr/share/rustdesk/$binary" | grep -E 'Machine:[[:space:]]+AArch64'
+            done
+          fi
         shell: bash
 
       - name: Publish debian/rpm package
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: env.UPLOAD_ARTIFACT == 'true' && !inputs.fbp-linux-arm64
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
@@ -2451,10 +2461,30 @@ jobs:
       # deb that was just built.
       - name: Upload deb
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.UPLOAD_ARTIFACT == 'true' || matrix.job.arch == 'x86_64'
+        if: ${{ !inputs.fbp-linux-arm64 && (env.UPLOAD_ARTIFACT == 'true' || matrix.job.arch == 'x86_64') }}
         with:
           name: rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.deb
           path: rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.deb
+      - name: Name FBPDesk ARM64 package
+        if: inputs.fbp-linux-arm64
+        id: fbp-package
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          debs=(rustdesk-*-aarch64.deb)
+          [[ "${#debs[@]}" -eq 1 ]]
+          [[ "$(dpkg-deb -f "${debs[0]}" Architecture)" == "arm64" ]]
+          version="$(dpkg-deb -f "${debs[0]}" Version)"
+          filename="fbpdesk-${version}-aarch64.deb"
+          mv "${debs[0]}" "$filename"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+      - name: Upload FBPDesk ARM64 package
+        if: inputs.fbp-linux-arm64
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.fbp-package.outputs.filename }}
+          path: ${{ steps.fbp-package.outputs.filename }}
+          if-no-files-found: error
 
       # only x86_64 for arch since we can not find newest arm64 docker image to build
       # old arch image does not make sense for arch since it is "arch" which always update to date
@@ -2513,7 +2543,7 @@ jobs:
   # the drm backend and libdrmtap, off until allow-drm-capture is on.
   # Built only when uploading (nightly, tags), as build-rustdesk-linux builds aarch64.
   build-rustdesk-linux-riscv64:
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ inputs.upload-artifact && !inputs.fbp-linux-arm64 }}
     needs: [generate-bridge]
     name: build rustdesk linux riscv64
     runs-on: ubuntu-24.04
@@ -2800,7 +2830,7 @@ jobs:
           path: ${{ env.DEB }}
 
   build-rustdesk-linux-sciter:
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ inputs.upload-artifact && !inputs.fbp-linux-arm64 }}
     needs: [validate-update-metadata-keys]
     runs-on: ${{ matrix.job.on }}
     name: build-rustdesk-linux-sciter ${{ matrix.job.target }}
@@ -3070,7 +3100,7 @@ jobs:
     name: Build appimage ${{ matrix.job.target }}
     needs: [build-rustdesk-linux]
     runs-on: ubuntu-22.04
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ inputs.upload-artifact && !inputs.fbp-linux-arm64 }}
     strategy:
       fail-fast: false
       matrix:
@@ -3126,7 +3156,7 @@ jobs:
       - build-rustdesk-linux
       - build-rustdesk-linux-sciter
     runs-on: ${{ matrix.job.on }}
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ inputs.upload-artifact && !inputs.fbp-linux-arm64 }}
     strategy:
       fail-fast: false
       matrix:

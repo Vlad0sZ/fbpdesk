@@ -1,0 +1,17 @@
+name: FBP Linux ARM64 Build
+
+on:
+  push:
+    branches:
+      - fbp
+  workflow_dispatch:
+
+jobs:
+  build-fbp-linux-arm64:
+    # GitHub validates permissions for skipped jobs in the reusable workflow too.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/flutter-build.yml
+    with:
+      fbp-linux-arm64: true
+      upload-artifact: true

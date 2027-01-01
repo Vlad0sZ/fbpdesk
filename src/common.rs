@@ -1079,6 +1079,10 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 }
 
 pub fn check_software_update() {
+    #[cfg(all(feature = "flutter", any(target_os = "windows", target_os = "linux")))]
+    if crate::fbp::update::check_on_startup() {
+        return;
+    }
     if is_custom_client() {
         return;
     }

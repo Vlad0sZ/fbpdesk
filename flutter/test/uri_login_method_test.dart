@@ -2,6 +2,33 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('web connection links preserve the display name as one argument', () {
+    const name = 'Касса №2 & склад, "#1" + 10%';
+    final uri = Uri(
+      scheme: 'fbpdesk',
+      host: 'connection',
+      path: '/new/123456789',
+      query: 'password=provided&display-name=${Uri.encodeQueryComponent(name)}',
+    );
+    expect(urlLinkToCmdArgs(uri), [
+      '--connect',
+      '123456789',
+      '--password',
+      'provided',
+      '--display-name',
+      name,
+    ]);
+  });
+
+  test('links without a display name keep the default connection arguments', () {
+    for (final query in ['', '?display-name=+++']) {
+      expect(
+        urlLinkToCmdArgs(Uri.parse('fbpdesk://connection/new/123456789$query')),
+        ['--connect', '123456789'],
+      );
+    }
+  });
+
   test('request-approval links preserve their connection type', () {
     for (final type in [
       'connect',

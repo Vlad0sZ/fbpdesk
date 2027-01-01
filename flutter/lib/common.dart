@@ -2285,6 +2285,7 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
   String? id;
   String? password;
   String? switchUuid;
+  String? displayName;
   bool? forceRelay;
   var loginMethod = '';
   for (int i = 0; i < args.length; i++) {
@@ -2337,6 +2338,11 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
         switchUuid = args[i + 1];
         i++;
         break;
+      case '--display-name':
+        if (i + 1 < args.length) {
+          displayName = args[++i];
+        }
+        break;
       case '--relay':
         forceRelay = true;
         break;
@@ -2355,6 +2361,7 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
               loginMethod: loginMethod,
               password: password,
               switchUuid: switchUuid,
+              displayName: displayName,
               forceRelay: forceRelay);
         });
         break;
@@ -2540,6 +2547,12 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
     String? switch_uuid = param["switch_uuid"];
     if (switch_uuid != null) args.addAll(['--switch_uuid', switch_uuid]);
     if (param["relay"] != null) args.add("--relay");
+    final displayName = param['display-name']?.trim();
+    if ((command == '--connect' || command == '--play') &&
+        displayName != null &&
+        displayName.isNotEmpty) {
+      args.addAll(['--display-name', displayName]);
+    }
     return args;
   }
 
@@ -4114,9 +4127,12 @@ void earlyAssert() {
   assert('\1' == '1');
 }
 
+bool get isFbpUpdateClient =>
+    !isWeb && (isWindows || isLinux) && bind.mainGetAppNameSync() == 'FBPDesk';
+
 void checkUpdate() {
   if (!isWeb) {
-    if (!bind.isCustomClient()) {
+    if (!bind.isCustomClient() || isFbpUpdateClient) {
       platformFFI.registerEventHandler(
           kCheckSoftwareUpdateFinish, kCheckSoftwareUpdateFinish,
           (Map<String, dynamic> evt) async {

@@ -804,6 +804,10 @@ pub fn current_is_wayland() -> bool {
 
 #[inline]
 pub fn get_new_version() -> String {
+    #[cfg(all(feature = "flutter", any(target_os = "windows", target_os = "linux")))]
+    if crate::fbp::update::is_client() {
+        return crate::fbp::update::latest_version();
+    }
     SOFTWARE_UPDATE_URL
         .lock()
         .unwrap()
